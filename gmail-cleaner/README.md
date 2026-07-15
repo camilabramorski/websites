@@ -1,76 +1,91 @@
-# 🧹 Gmail Cleaner
+# 🧹 Gmail Cleaner v2
 
-A little app that cleans your Gmail from your iPhone — **but never deletes anything
-without asking you first.**
+A dashboard that cleans your Gmail from your iPhone — **fast, few taps, and
+nothing is ever deleted without a confirm.**
 
 It runs as a Google Apps Script inside your own Google account: no servers, no
 third parties, nothing to pay, and your emails never leave Google (except the
 optional AI summary — see below).
 
-## What it does
+## What's new in v2
 
-| Section | Behavior |
-|---|---|
-| 🛍️ **Old ads & promotions** | Groups old Promotions-tab emails by sender and asks, e.g. *"Delete 523 emails from fnac?"* — you tap **Yes, delete** or **Skip** per sender. |
-| 📰 **Newsletters (Nature Briefing…)** | Builds a **monthly digest** of all headlines (plus a real AI summary if you add a Claude API key), emails it to you, and only *then* asks whether to delete the originals. |
-| 🔐 **Verification codes** | Finds "your code is…" emails and files them under a **Codes** label (Gmail's version of a tab). Always kept, never deleted. |
-| 🔁 **Password reset emails** | Finds "reset your password" emails, groups them by sender, and deletes them **only after you approve**. |
+- **Dashboard first**: opens straight to category counts — *Promotions older
+  than 3 months: ~1,240 · Social: ~800 · Old unread: ~3,100…*
+- **2 taps to clean a whole category**: Delete all → Yes. No more one card per
+  sender (that's now an optional "By sender" drill-down with checkboxes and
+  select-all).
+- **~50–100× faster deletes**: uses the Gmail API's `batchModify` (500 emails
+  per call) instead of the slow thread-by-thread method. Thousands of emails
+  take under a minute.
+- **Mark all as read**: for the old-unread pile, when you want inbox zero
+  without deleting.
+- **Smarter digest**: headlines matching your field (bacteria, microbiome,
+  phage, AMR… — editable list) are pulled into a highlighted **🧫 In your
+  field** section, with the matched keyword tagged. The optional AI summary now
+  writes two sections — *relevant to your work* and *genuinely
+  innovative/interesting* — and skips routine filler.
+- **Cleaner iOS-style design** with progress bars.
 
-Safety rules baked in:
+## Safety rules (unchanged)
 
-- "Delete" always means **move to Trash** — Gmail keeps trashed mail 30 days, so you can undo.
+- "Delete" always means **move to Trash** — 30 days to undo in Gmail → Trash.
 - ⭐ Starred emails are never touched.
-- Every deletion is per-sender and requires a tap on **Yes, delete**.
+- Every bulk action needs a confirm tap; categories are whitelisted server-side.
+- Verification codes are only labeled (under **Codes**), never deleted.
 
 ## Setup (once, ~10 minutes, easier on a computer)
 
-1. Go to **[script.google.com](https://script.google.com)** while logged into your Gmail account and click **New project**.
-2. Name it "Gmail Cleaner".
-3. In the editor:
-   - Replace the contents of `Code.gs` with the `Code.gs` file from this folder.
-   - Click **＋ → HTML**, name it exactly `Index`, and paste in `Index.html`.
-   - Click **⚙️ Project Settings** → check **"Show appsscript.json manifest file"**, go back to the editor, and replace `appsscript.json` with the one from this folder.
-4. Click **Deploy → New deployment → Web app**:
-   - *Execute as*: **Me**
-   - *Who has access*: **Only myself**
-   - Click **Deploy** and authorize the permissions it asks for (it needs Gmail access — that's the whole point 🙂).
-5. Copy the web app URL it gives you.
+1. Go to **[script.google.com](https://script.google.com)** → **New project**, name it "Gmail Cleaner".
+2. In the editor:
+   - Replace `Código.gs` contents with `Code.gs` from this folder.
+   - **＋ → HTML**, name it exactly `Index`, paste in `Index.html`.
+   - **⚙️ Project Settings** → enable **"Show appsscript.json manifest file"**, then replace `appsscript.json` with the one here. *(This enables the Gmail API advanced service — required for v2's speed.)*
+   - If the editor still complains that `Gmail` is not defined: in the left sidebar click **Services ＋** → choose **Gmail API** → Add.
+3. **Deploy → New deployment → Web app**: *Execute as: Me*, *Who has access: Only myself* → Deploy → authorize.
+4. Open the URL on your iPhone in Safari → **Share → Add to Home Screen**.
 
-### On your iPhone
+### ⚠️ After ANY code change
 
-1. Open the URL in Safari (log in with the same Google account).
-2. Tap **Share → Add to Home Screen**. Now it's an app icon 📱.
+The live app runs a frozen snapshot. To push changes:
+**Implantar → Gerenciar implantações → ✏️ → Versão: Nova versão → Implantar.**
+(Same URL keeps working.)
 
 ## Customizing
 
-Everything is at the top of `Code.gs` in the `CONFIG` object:
+Everything is at the top of `Code.gs`:
 
-- `promoOlderThan` — how old an ad must be before it's proposed for deletion (`3m` = 3 months; try `6m` or `1y` to be more conservative).
-- `digestSenders` — the newsletters that get the digest-then-delete treatment. Add any newsletter:
+- `jobKeywords` — what counts as "your field" in digests.
+- `digestSenders` — newsletters that get digest-then-delete. Add any:
   ```js
   { name: 'The Economist Espresso', from: 'espresso@economist.com' }
   ```
-- `codesLabel` — the label name for verification codes.
-- The `CODE_TERMS` / `RESET_TERMS` lists already cover English, Portuguese, and French.
+- `CATEGORIES` — the dashboard cards. Each is just a Gmail search query, so you
+  can add your own, e.g. big attachments:
+  ```js
+  { id: 'big', emoji: '🐘', name: 'Bigger than 10 MB, older than 1 year',
+    desc: 'Storage hogs.', q: 'larger:10M older_than:1y' }
+  ```
+- `promoOlderThan` idea: duplicate the promotions card with `older_than:1m` if
+  you want to be more aggressive.
 
-## Optional: real AI summaries of your newsletters
+## Optional: AI summaries of your newsletters
 
-Without any setup, the digest is a clean list of every headline with links —
-already enough to delete the originals without losing anything.
+Without a key, the digest already separates **🧫 In your field** headlines
+(keyword-matched) from everything else. With a Claude API key you also get a
+written summary: concrete findings relevant to your work + only the genuinely
+innovative items from the rest.
 
-If you'd like a **written summary of the month** (grouped by theme) at the top of
-the digest, add a Claude API key:
+1. Get a key at [platform.claude.com](https://platform.claude.com).
+2. **⚙️ Project Settings → Script properties → Add**: `ANTHROPIC_API_KEY` = your key.
 
-1. Get an API key at [platform.claude.com](https://platform.claude.com).
-2. In your Apps Script project: **⚙️ Project Settings → Script properties → Add script property**
-   - Property: `ANTHROPIC_API_KEY`
-   - Value: your key
-3. That's it — the next digest will include the ✨ summary section. (This sends the
-   newsletters' text to Anthropic's API for summarization; a month of Nature
-   Briefing costs a few cents.)
+A month of Nature Briefing costs a few cents per digest.
 
 ## Notes & limits
 
-- Scans look at up to ~400 conversations per tap to stay fast; for a huge backlog just tap **Scan** again after deleting — the next batch appears.
-- Big deletions run in chunks of 100 with a progress counter, so they never time out.
-- If Gmail asks you to re-authorize after a while, that's normal for personal Apps Script projects — just tap through it.
+- Counts marked **~** are Gmail estimates; the exact number appears as the
+  delete runs.
+- "By sender" samples the first 500 emails of a category — for huge categories,
+  delete and scan again to see the next senders.
+- If a long run ever stops (Apps Script has a 6-minute per-call limit, which
+  chunking normally avoids), just tap the button again — it resumes where it
+  left off.
