@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root {
+      --bg: #f5f4f0; --card: #ffffff; --ink: #1e1e1e; --muted: #77716a;
+      --accent: #b4552d; --ok: #2d7a4f; --danger: #b3342e; --line: #e5e1da;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: var(--bg); color: var(--ink);
+      font-family: -apple-system, "Helvetica Neue", sans-serif;
+      padding-bottom: 60px;
+    }
+    header { padding: 20px 16px 4px; }
+    h1 { font-size: 22px; margin: 0; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+    section { margin: 20px 12px 0; }
+    h2 { font-size: 15px; margin: 0 4px 8px; display: flex; align-items: center; gap: 6px; }
+    .scanBtn {
+      display: block; width: 100%; padding: 12px; border: 1px dashed var(--line);
+      background: transparent; border-radius: 12px; color: var(--accent);
+      font-size: 15px; font-weight: 600;
+    }
+    .card {
+      background: var(--card); border-radius: 12px; padding: 12px 14px;
+      margin-bottom: 8px; box-shadow: 0 1px 2px rgba(0,0,0,.05);
+    }
+    .card .who { font-weight: 600; font-size: 15px; }
+    .card .meta { color: var(--muted); font-size: 12.5px; margin-top: 2px; word-break: break-all; }
+    .ask { font-size: 14px; margin: 10px 0 8px; }
+    .row { display: flex; gap: 8px; }
+    button.act {
+      flex: 1; padding: 10px; border: none; border-radius: 10px;
+      font-size: 14px; font-weight: 600; color: #fff;
+    }
+    .yes { background: var(--danger); }
+    .no { background: #c9c4bc; color: #3d3a35 !important; }
+    .go { background: var(--ok); }
+    .done { color: var(--ok); font-weight: 600; font-size: 14px; padding: 6px 0; }
+    .prog { color: var(--muted); font-size: 13px; padding: 6px 0; }
+    .note {
+      margin: 24px 12px; padding: 12px 14px; background: #efece5;
+      border-radius: 12px; color: #5a554d; font-size: 12.5px; line-height: 1.5;
+    }
+    .spin { display: inline-block; animation: r 1s linear infinite; }
+    @keyframes r { to { transform: rotate(360deg); } }
+    .empty { color: var(--muted); font-size: 13.5px; padding: 8px 4px; }
+    .err { color: var(--danger); font-size: 13px; padding: 6px 4px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🧹 Gmail Cleaner</h1>
+    <div class="sub">Nothing is deleted without your approval. Deletions go to Trash (recoverable for 30 days).</div>
+  </header>
+
+  <section id="promos">
+    <h2>🛍️ Old ads &amp; promotions</h2>
+    <button class="scanBtn" onclick="scanPromos(this)">Scan promotions</button>
+    <div class="list"></div>
+  </section>
+
+  <section id="news">
+    <h2>📰 Newsletters → monthly digest</h2>
+    <button class="scanBtn" onclick="scanNews(this)">Scan newsletters</button>
+    <div class="list"></div>
+  </section>
+
+  <section id="codes">
+    <h2>🔐 Verification codes (kept)</h2>
+    <button class="scanBtn" onclick="runLabelCodes(this)">Find codes &amp; file under “Codes” label</button>
+    <div class="list"></div>
+  </section>
+
+  <section id="resets">
+    <h2>🔁 Password reset emails</h2>
+    <button class="scanBtn" onclick="scanResets(this)">Scan reset emails</button>
+    <div class="list"></div>
+  </section>
+
+  <div class="note">
+    <b>How it works</b><br>
+    • “Delete” always means move to Trash — you have 30 days to change your mind.<br>
+    • Starred emails are never touched.<br>
+    • Verification codes are only labeled, never deleted.<br>
+    • Newsletter digests are emailed to you <i>before</i> you're asked to approve deletion.
+  </div>
+
+<script>
+  function busy(btn, label) {
+    btn.disabled = true;
+    btn.dataset.orig = btn.textContent;
+    btn.innerHTML = '<span class="spin">⏳</span> ' + label;
+  }
+  function unbusy(btn) {
+    btn.disabled = false;
+    btn.textContent = btn.dataset.orig;
+  }
+  function esc(s) {
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+  function fail(listEl, btn) {
+    return function (e) {
+      if (btn) unbusy(btn);
+      listEl.insertAdjacentHTML('beforeend', '<div class="err">⚠️ ' + esc(e.message || e) + '</div>');
+    };
+  }
+
+  // ---------- Promotions ----------
+  function scanPromos(btn) {
+    var list = document.querySelector('#promos .list');
+    list.innerHTML = '';
+    busy(btn, 'Scanning…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        unbusy(btn);
+        if (!res.groups.length) {
+          list.innerHTML = '<div class="empty">No promotions older than ' + esc(res.olderThan) + ' found 🎉</div>';
+          return;
+        }
+        res.groups.forEach(function (g) {
+          list.appendChild(senderCard(g, 'promo',
+            'Delete ' + g.count + ' emails from ' + (g.sender || g.email) + '? (older than ' + esc(res.olderThan) + ')'));
+        });
+      })
+      .withFailureHandler(fail(list, btn))
+      .scanPromotions();
+  }
+
+  // ---------- Password resets ----------
+  function scanResets(btn) {
+    var list = document.querySelector('#resets .list');
+    list.innerHTML = '';
+    busy(btn, 'Scanning…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        unbusy(btn);
+        if (!res.groups.length) {
+          list.innerHTML = '<div class="empty">No password reset emails found 🎉</div>';
+          return;
+        }
+        res.groups.forEach(function (g) {
+          list.appendChild(senderCard(g, 'reset',
+            'Delete ' + g.count + ' password-reset emails from ' + (g.sender || g.email) + '?'));
+        });
+      })
+      .withFailureHandler(fail(list, btn))
+      .scanResets();
+  }
+
+  // A card with Approve / Skip for one sender.
+  function senderCard(g, kind, question) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      '<div class="who">' + esc(g.sender || g.email) + ' — ' + g.count + ' emails</div>' +
+      '<div class="meta">' + esc(g.email) + (g.latest ? ' · last: ' + g.latest.substring(0, 10) : '') + '</div>' +
+      '<div class="ask">' + esc(question) + '</div>' +
+      '<div class="row">' +
+        '<button class="act yes">Yes, delete</button>' +
+        '<button class="act no">Skip</button>' +
+      '</div>' +
+      '<div class="prog" style="display:none"></div>';
+
+    card.querySelector('.no').onclick = function () { card.remove(); };
+    card.querySelector('.yes').onclick = function () {
+      card.querySelector('.row').style.display = 'none';
+      runDelete(card, kind, g.email, 0);
+    };
+    return card;
+  }
+
+  // Deletes in chunks so big senders (500+ emails) show progress and never time out.
+  function runDelete(card, kind, email, totalSoFar) {
+    var prog = card.querySelector('.prog');
+    prog.style.display = 'block';
+    prog.textContent = '🗑️ Deleting… ' + totalSoFar + ' emails moved to Trash so far';
+    google.script.run
+      .withSuccessHandler(function (res) {
+        var total = totalSoFar + res.trashedMessages;
+        if (res.done) {
+          prog.className = 'done';
+          prog.textContent = '✅ Done — ' + total + ' emails moved to Trash';
+        } else {
+          runDelete(card, kind, email, total);
+        }
+      })
+      .withFailureHandler(fail(card))
+      .deleteChunkForSender(kind, email);
+  }
+
+  // ---------- Newsletters ----------
+  function scanNews(btn) {
+    var list = document.querySelector('#news .list');
+    list.innerHTML = '';
+    busy(btn, 'Scanning…');
+    google.script.run
+      .withSuccessHandler(function (senders) {
+        unbusy(btn);
+        var any = false;
+        senders.forEach(function (s) {
+          if (s.count === 0) return;
+          any = true;
+          list.appendChild(newsCard(s));
+        });
+        if (!any) list.innerHTML = '<div class="empty">No newsletter emails in the last month.</div>';
+      })
+      .withFailureHandler(fail(list, btn))
+      .scanNewsletters();
+  }
+
+  function newsCard(s) {
+    var card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML =
+      '<div class="who">' + esc(s.name) + ' — ' + s.count + ' emails (last ' + s.days + ' days)</div>' +
+      '<div class="meta">' + esc(s.from) + '</div>' +
+      '<div class="ask">Create a monthly digest (emailed to you), then decide about deleting the originals.</div>' +
+      '<div class="row"><button class="act go">Create digest</button></div>' +
+      '<div class="prog" style="display:none"></div>';
+
+    card.querySelector('.go').onclick = function () {
+      var b = card.querySelector('.go');
+      busy(b, 'Building digest… (can take a minute)');
+      google.script.run
+        .withSuccessHandler(function (res) {
+          card.querySelector('.row').style.display = 'none';
+          var prog = card.querySelector('.prog');
+          prog.style.display = 'block';
+          prog.className = 'done';
+          prog.textContent = '📬 Digest of ' + res.count + ' emails sent to your inbox.';
+          // Only now ask for delete approval:
+          card.insertAdjacentHTML('beforeend',
+            '<div class="ask">Delete the ' + res.count + ' original ' + esc(res.sender) + ' emails?</div>' +
+            '<div class="row">' +
+              '<button class="act yes">Yes, delete</button>' +
+              '<button class="act no">Keep them</button>' +
+            '</div><div class="prog p2" style="display:none"></div>');
+          var rows = card.querySelectorAll('.row');
+          var lastRow = rows[rows.length - 1];
+          lastRow.querySelector('.no').onclick = function () {
+            lastRow.remove();
+            card.insertAdjacentHTML('beforeend', '<div class="done">Originals kept.</div>');
+          };
+          lastRow.querySelector('.yes').onclick = function () {
+            lastRow.style.display = 'none';
+            runDeleteDigest(card, res.from, 0);
+          };
+        })
+        .withFailureHandler(fail(card, b))
+        .buildDigestAndSend(s.from);
+    };
+    return card;
+  }
+
+  function runDeleteDigest(card, from, totalSoFar) {
+    var prog = card.querySelector('.p2');
+    prog.style.display = 'block';
+    prog.textContent = '🗑️ Deleting… ' + totalSoFar + ' so far';
+    google.script.run
+      .withSuccessHandler(function (res) {
+        var total = totalSoFar + res.trashedMessages;
+        if (res.done) {
+          prog.className = 'prog p2 done';
+          prog.textContent = '✅ ' + total + ' emails moved to Trash (digest is safe in your inbox).';
+        } else {
+          runDeleteDigest(card, from, total);
+        }
+      })
+      .withFailureHandler(fail(card))
+      .deleteChunkForSender('digest', from);
+  }
+
+  // ---------- Codes ----------
+  function runLabelCodes(btn) {
+    var list = document.querySelector('#codes .list');
+    list.innerHTML = '';
+    busy(btn, 'Scanning…');
+    google.script.run
+      .withSuccessHandler(function (res) {
+        unbusy(btn);
+        list.innerHTML = '<div class="card"><div class="done">🔐 ' + res.labeled +
+          ' new conversations filed under the “' + esc(res.label) + '” label.</div>' +
+          '<div class="meta">Find them in Gmail under Labels → ' + esc(res.label) +
+          '. These are always kept, never deleted.</div></div>';
+      })
+      .withFailureHandler(fail(list, btn))
+      .labelCodes();
+  }
+</script>
+</body>
+</html>
